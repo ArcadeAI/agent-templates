@@ -2,7 +2,6 @@ from agents.run_context import RunContextWrapper
 from agents.tool import FunctionTool
 from agents.exceptions import AgentsException
 from arcadepy import AsyncArcade
-from arcadepy.types.execute_tool_response import ExecuteToolResponse
 from functools import partial
 from typing import Any
 import asyncio
@@ -10,17 +9,8 @@ import json
 import globals
 
 
-# Arcade to OpenAI agent exception classes
 class ToolError(AgentsException):
-    def __init__(self, result: ExecuteToolResponse):
-        self.result = result
-
-    @property
-    def message(self):
-        return self.result.output.error.message
-
-    def __str__(self):
-        return f"Tool {self.result.tool_name} failed with error: {self.message}"
+    """Exception raised when a tool cannot be called"""
 
 
 def convert_output_to_json(output: Any) -> str:
@@ -68,7 +58,8 @@ async def invoke_arcade_tool(
         user_id=context.context.get("user_id"),
     )
     if not result.success:
-        raise ToolError(result)
+        # Tell the LLM instead of ending the session
+        return f"Tool {tool_name} failed with error: {result.output.error.message}"
 
     print(f"Tool {tool_name} called successfully, {globals.MODEL} will now process the result...")
 

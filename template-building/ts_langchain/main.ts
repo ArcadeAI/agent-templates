@@ -1,6 +1,7 @@
 "use strict";
 import { getTools, confirm, arcade } from "./tools";
 import { createAgent } from "langchain";
+import { ChatOpenAI } from "@langchain/openai";
 import {
   Command,
   MemorySaver,
@@ -80,7 +81,7 @@ async function handleInterrupt(
 
 const agent = createAgent({
   systemPrompt: systemPrompt,
-  model: agentModel,
+  model: new ChatOpenAI({ model: agentModel, useResponsesApi: true }),
   tools: tools,
   checkpointer: new MemorySaver(),
 });
@@ -104,6 +105,10 @@ async function streamAgent(
     for (const update of Object.values(chunk)) {
       for (const msg of (update as any)?.messages ?? []) {
         console.log("🤖: ", msg.toFormattedString());
+        // toFormattedString leaves out text that arrives as content blocks
+        if (Array.isArray(msg.content) && msg.text) {
+          console.log(msg.text);
+        }
       }
     }
   }
@@ -140,14 +145,15 @@ async function main() {
         }
 
         // Handle all interrupts
-        const decisions: any[] = [];
+        // Tools called in parallel can each raise an interrupt, so keep every
+        // decision under the ID of the interrupt it answers
+        const decisions: Record<string, { authorized: boolean }> = {};
         for (const interrupt of interrupts) {
-          decisions.push(await handleInterrupt(interrupt, rl));
+          decisions[interrupt.id!] = await handleInterrupt(interrupt, rl);
         }
 
         // Resume with decisions, then loop to check for more interrupts
-        // Pass single decision directly, or array for multiple interrupts
-        agentInput = new Command({ resume: decisions.length === 1 ? decisions[0] : decisions });
+        agentInput = new Command({ resume: decisions });
       }
     } catch (error) {
       console.error(error);

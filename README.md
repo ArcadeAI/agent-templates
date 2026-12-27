@@ -43,3 +43,11 @@ This reads `gmail-slack.json`, applies values to the `ts_langchain` template, an
 ```
 
 Config keys become Jinja2 variables in templates.
+
+## Tests
+
+The tests render and install each template, then drive the agent through its terminal prompts to check that tools in `tools_with_human_confirmation` only run after a "y". They use local stand-ins for Arcade and the model, so they need no API keys. You need `uv` and `bun`.
+
+```bash
+uv run --no-project --python 3.13 --with pytest --with pytest-xdist --with jinja2 --with rich pytest tests -n 6
+```

@@ -43,12 +43,30 @@ async def arcade_to_langchain(
 ) -> StructuredTool:
     # Convert Arcade schema to Pydantic model
     args_schema = arcade_schema_to_pydantic(arcade_tool)
+    tool_name = arcade_tool.qualified_name.replace(".", "_")
 
     # Create the executor function with interrupt handling
     async def tool_function(config: RunnableConfig, **kwargs: Any) -> Any:
         user_id = config.get("configurable", {}).get("user_id") if config else None
         if not user_id:
             raise ValueError("User ID is required to execute Arcade tools")
+
+        # Filter out None values to avoid passing unset optional parameters
+        filtered_kwargs = {k: v for k, v in kwargs.items() if v is not None}
+
+        # Ask the user before running a tool that requires confirmation.
+        # Keep this before the authorization interrupt: LangGraph re-runs this
+        # function on every resume and matches answers to interrupts by order,
+        # and the authorization interrupt is skipped once the user authorizes.
+        if tool_name in globals.ENFORCE_HUMAN_CONFIRMATION:
+            confirmation = interrupt({
+                "type": "confirmation_required",
+                "tool_name": tool_name,
+                "tool_input": filtered_kwargs,
+            })
+            if confirmation.get("approved") is not True:
+                return (f"The user denied permission to call {tool_name}"
+                        " with these arguments. The tool did not run.")
 
         auth_response = await arcade_client.tools.authorize(
             tool_name=arcade_tool.qualified_name,
@@ -72,9 +90,6 @@ async def arcade_to_langchain(
                 raise RuntimeError(
                     f"Authorization was not completed for tool {arcade_tool.name}"
                 )
-
-        # Filter out None values to avoid passing unset optional parameters
-        filtered_kwargs = {k: v for k, v in kwargs.items() if v is not None}
 
         response = await arcade_client.tools.execute(
             tool_name=arcade_tool.qualified_name,
@@ -105,7 +120,7 @@ async def arcade_to_langchain(
     # Create and return the LangChain StructuredTool
     return StructuredTool.from_function(
         coroutine=tool_function,
-        name=arcade_tool.qualified_name.replace(".", "_"),
+        name=tool_name,
         description=arcade_tool.description,
         args_schema=args_schema
     )
