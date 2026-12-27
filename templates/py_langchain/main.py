@@ -84,8 +84,8 @@ async def stream_agent_response(agent, input_data, config) -> List[Any]:
                         print(f"   ✓ {msg.name} completed, processing output...")
 
                     # Final AI response text
-                    elif isinstance(msg, AIMessage) and msg.content:
-                        print(f"\n🤖 Assistant:\n{msg.content}")
+                    elif isinstance(msg, AIMessage) and msg.text:
+                        print(f"\n🤖 Assistant:\n{msg.text}")
 
     return interrupts
 

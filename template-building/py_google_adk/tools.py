@@ -7,7 +7,7 @@ from _utils import (
     tool_definition_to_pydantic_model,
     get_arcade_client,
 )
-from _errors import AuthorizationError, ToolError
+from _errors import AuthorizationError
 from google.adk.tools import ToolContext, FunctionTool
 # TODO: This relies on "private" functions for schema adherence, update when
 # stable for Google
@@ -51,8 +51,8 @@ async def _async_invoke_arcade_tool(
     )
 
     if not result.success:
-        raise ToolError(result)
-
+        # Tell the LLM instead of ending the session
+        return {"error": f"Tool {tool_name} failed with error: {result.output.error.message}"}
 
     return result.output.value
 

@@ -46,4 +46,4 @@ async def auth_tool(client: AsyncArcade, tool_name: str, user_id: str):
     result = await client.tools.authorize(tool_name=tool_name, user_id=user_id)
     if result.status != "completed":
         print(f"Click this link to authorize {tool_name}:\n{result.url}")
-    await client.auth.wait_for_completion(result)
+        await client.auth.wait_for_completion(result)

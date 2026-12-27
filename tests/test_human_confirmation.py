@@ -33,6 +33,9 @@ CONFIGS = {
     "ts_langchain": "ts-langchain-Gmail",
 }
 
+# A reasoning model whose name frameworks may not recognize
+MODEL = "gpt-6-luna"
+
 SEND, TRASH, LIST = "Gmail.SendEmail", "Gmail.TrashEmail", "Gmail.ListEmails"
 
 QUESTION = re.compile(r"(\[y/n\]|\(y/n\)|either y or n\)): $")
@@ -68,6 +71,7 @@ class Conversation:
         self.exit_code = exit_code
         self.executed = services.executed
         self.model_errors = services.model_errors
+        self.models = services.models
 
     def ran(self) -> list[str]:
         return sorted(name for name, _ in self.executed)
@@ -94,7 +98,7 @@ def talk(agent, messages: list[str], answers: dict[str, str] | list[str] = (),
             "ARCADE_USER_ID": "user@example.test",
             "OPENAI_API_KEY": "local",
             "OPENAI_BASE_URL": f"{services.url}/llm",
-            "OPENAI_MODEL": "openai/gpt-5-mini" if template == "py_google_adk" else "gpt-5-mini",
+            "OPENAI_MODEL": MODEL,
             "OPENAI_AGENTS_DISABLE_TRACING": "1",
             "CREWAI_DISABLE_TELEMETRY": "true",
             "OTEL_SDK_DISABLED": "true",
@@ -169,6 +173,21 @@ def test_approved_tool_runs_once(agent):
 def test_unclear_answer_is_not_approval(agent):
     chat = talk(agent, ["do-send"], ["maybe", "n"])
     assert chat.ran() == []
+    assert_survived(chat)
+
+
+def test_agent_uses_the_configured_model(agent):
+    chat = talk(agent, ["hello"])
+    assert chat.models == {MODEL}
+    assert "MODEL-REPLY" in chat.output
+    assert "'type': 'reasoning'" not in chat.output
+    assert_survived(chat)
+
+
+def test_failing_tool_does_not_end_the_session(agent):
+    chat = talk(agent, ["do-broken", "hello"])
+    assert chat.ran() == ["Gmail.BrokenTool"]
+    assert chat.output.count("MODEL-REPLY") >= 2
     assert_survived(chat)
 
 
