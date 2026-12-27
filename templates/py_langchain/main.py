@@ -1,4 +1,5 @@
 import asyncio
+from pprint import pp
 from typing import Dict, Any, List
 
 from arcadepy import AsyncArcade
@@ -46,6 +47,16 @@ async def handle_authorization_interrupt(
     except Exception as e:
         print(f"❌ Error during authorization: {str(e)}\n")
         return {"authorized": False}
+
+
+def handle_confirmation_interrupt(interrupt_value: Dict[str, Any]) -> Dict[str, bool]:
+    print("\nThe agent requires permission:\n"
+          f"I'm about to call {interrupt_value['tool_name']} with these arguments:")
+    pp(interrupt_value["tool_input"])
+    answer = input("Your response [y/n]: ").strip().lower()
+    while answer not in ("y", "n"):
+        answer = input("Your response (must be either y or n): ").strip().lower()
+    return {"approved": answer == "y"}
 
 
 async def stream_agent_response(agent, input_data, config) -> List[Any]:
@@ -148,26 +159,26 @@ async def main():
             if interrupts:
                 print(f"\n⚠️  Detected {len(interrupts)} interrupt(s)\n")
 
-                # Process each interrupt
+                # Tools called in parallel can each raise an interrupt, so keep
+                # every decision under the ID of the interrupt it answers
+                decisions = {}
                 for interrupt_obj in interrupts:
                     interrupt_type = interrupt_obj.value.get("type")
 
                     if interrupt_type == "authorization_required":
-                        # Handle authorization interrupt
                         decision = await handle_authorization_interrupt(
                             interrupt_obj.value,
                             arcade
                         )
-
-                        # Resume agent with authorization decision
-                        current_input = Command(resume=decision)
-                        break  # Continue to next iteration
+                    elif interrupt_type == "confirmation_required":
+                        decision = handle_confirmation_interrupt(interrupt_obj.value)
                     else:
-                        print(f"❌ Unknown interrupt type: {interrupt_type}")
-                        break
-                else:
-                    # All interrupts processed without break
-                    break
+                        raise ValueError(f"Unknown interrupt type: {interrupt_type}")
+
+                    decisions[interrupt_obj.id] = decision
+
+                # Resume agent with the decisions
+                current_input = Command(resume=decisions)
             else:
                 # No interrupts - agent completed successfully
                 print("\n✅ Response complete!")

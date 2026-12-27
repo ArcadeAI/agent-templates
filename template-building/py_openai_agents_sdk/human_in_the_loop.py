@@ -1,15 +1,6 @@
-from agents import AgentsException, RunContextWrapper
+from agents import RunContextWrapper
 from pprint import pp
 import json
-
-
-class UserDeniedToolCall(AgentsException):
-    """Exception raised when an user denies a tool call"""
-
-    message: str
-
-    def __init__(self, message: str):
-        self.message = message
 
 
 async def confirm_tool_usage(context: RunContextWrapper,
@@ -26,7 +17,8 @@ async def confirm_tool_usage(context: RunContextWrapper,
         callable: the function that we should call if approved
 
     Returns:
-        str: The output of the tool call
+        str: The output of the tool call, or a denial message for the LLM if the
+            user does not approve it
     """
     print("\nThe agent requires permission:\n"
           f"I'm about to call {tool_name} with these arguments:")
@@ -36,6 +28,7 @@ async def confirm_tool_usage(context: RunContextWrapper,
         clarification = input("Your response (must be either y or n): ")
     if clarification.lower() == "y":
         return await callback(context, tool_args)
-    raise UserDeniedToolCall(tool_name)
+    return (f"The user denied permission to call {tool_name}"
+            " with these arguments. The tool did not run.")
 
 

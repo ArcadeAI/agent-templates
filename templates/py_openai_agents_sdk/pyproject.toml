@@ -7,5 +7,6 @@ requires-python = ">=3.13"
 dependencies = [
     "arcadepy>=1.10.0",
     "openai-agents>=0.6.5",
+    "python-dotenv>=1.2.1",
     "python-multipart>=0.0.22",
 ]

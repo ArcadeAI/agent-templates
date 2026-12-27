@@ -23,7 +23,7 @@ async def main():
     arcade_tools = await get_arcade_tools(
         client,
         tools=globals.TOOLS,
-        mcp_servers=globals.MCP_SERVERS
+        toolkits=globals.MCP_SERVERS
     )
 
     for tool in arcade_tools:

@@ -157,14 +157,15 @@ async function main() {
         }
 
         // Handle all interrupts
-        const decisions: any[] = [];
+        // Tools called in parallel can each raise an interrupt, so keep every
+        // decision under the ID of the interrupt it answers
+        const decisions: Record<string, { authorized: boolean }> = {};
         for (const interrupt of interrupts) {
-          decisions.push(await handleInterrupt(interrupt, rl));
+          decisions[interrupt.id!] = await handleInterrupt(interrupt, rl);
         }
 
         // Resume with decisions, then loop to check for more interrupts
-        // Pass single decision directly, or array for multiple interrupts
-        agentInput = new Command({ resume: decisions.length === 1 ? decisions[0] : decisions });
+        agentInput = new Command({ resume: decisions });
       }
     } catch (error) {
       console.error(error);

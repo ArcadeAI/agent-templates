@@ -4,12 +4,19 @@ Fetches tool definitions from the Arcade platform and wraps them as CrewAI
 BaseTool instances so they can be passed directly to a CrewAI Agent.
 """
 
+from pprint import pp
+from threading import Lock
 from typing import Any
 
 from arcadepy import Arcade
 from arcadepy.types import ToolDefinition
 from crewai.tools import BaseTool
 from pydantic import BaseModel, Field, create_model
+
+import globals
+
+# CrewAI can run tools in parallel threads, so only ask one question at a time
+_confirmation_lock = Lock()
 
 
 TYPE_MAP: dict[str, type] = {
@@ -44,6 +51,18 @@ def _build_args_model(tool_def: ToolDefinition) -> type[BaseModel]:
     return create_model(f"{tool_def.name}Input", **fields)
 
 
+def _user_confirms(tool_name: str, tool_input: dict[str, Any]) -> bool:
+    """Ask the user to approve a specific tool call."""
+    with _confirmation_lock:
+        print("\nThe agent requires permission:\n"
+              f"I'm about to call {tool_name} with these arguments:")
+        pp(tool_input)
+        answer = input("Your response [y/n]: ").strip().lower()
+        while answer not in ("y", "n"):
+            answer = input("Your response (must be either y or n): ").strip().lower()
+        return answer == "y"
+
+
 class ArcadeTool(BaseTool):
     """A CrewAI tool backed by an Arcade tool definition."""
 
@@ -68,6 +87,10 @@ class ArcadeTool(BaseTool):
     def _run(self, **kwargs: Any) -> str:
         if self._client is None:
             self._client = Arcade()
+
+        if self.name in globals.ENFORCE_HUMAN_CONFIRMATION and not _user_confirms(self.name, kwargs):
+            return (f"The user denied permission to call {self.name}"
+                    " with these arguments. The tool did not run.")
 
         self._auth_tool()
 
@@ -126,6 +149,10 @@ def get_arcade_tools(
             args_schema=_build_args_model(defn),
             arcade_tool_name=defn.qualified_name,
             user_id=user_id,
+            # Never answer a repeated call from CrewAI's cache if the tool needs
+            # confirmation: the user has to be asked again, and the tool has to run
+            cache_function=lambda _args, _result, name=sanitized_name:
+                name not in globals.ENFORCE_HUMAN_CONFIRMATION,
         )
         result.append(t)
 

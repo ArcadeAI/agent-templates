@@ -3,8 +3,7 @@ from functools import partial
 from arcadepy import AsyncArcade
 from tools import get_arcade_tools, auth_tool
 from hooks import CustomAgentHooks
-from human_in_the_loop import (UserDeniedToolCall,
-                               confirm_tool_usage)
+from human_in_the_loop import confirm_tool_usage
 
 import globals
 
@@ -50,26 +49,13 @@ async def main():
         if prompt.lower() == "exit":
             break
         history.append({"role": "user", "content": prompt})
-        try:
-            result = await Runner.run(
-                starting_agent=agent,
-                input=history,
-                context=context
-            )
-            history = result.to_input_list()
-            print(result.final_output)
-        except UserDeniedToolCall as e:
-            history.extend([
-                {"role": "assistant",
-                 "content": f"Please confirm the call to {e.tool_name}"},
-                {"role": "user",
-                 "content": "I changed my mind, please don't do it!"},
-                {"role": "assistant",
-                 "content": f"Sure, I cancelled the call to {e.tool_name}."
-                 " What else can I do for you today?"
-                 },
-            ])
-            print(history[-1]["content"])
+        result = await Runner.run(
+            starting_agent=agent,
+            input=history,
+            context=context
+        )
+        history = result.to_input_list()
+        print(result.final_output)
 
 if __name__ == "__main__":
     import asyncio
