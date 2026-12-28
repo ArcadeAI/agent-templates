@@ -44,7 +44,7 @@ def create_ignore_pattern(
         patterns.append("evals")
 
     if not is_community_or_official_toolkit:
-        patterns.extend([".ruff.toml", ".pre-commit-config.yaml", "LICENSE"])
+        patterns.extend([".ruff.toml", ".pre-commit-config.yaml"])
     else:
         patterns.extend(["README.md"])
 
