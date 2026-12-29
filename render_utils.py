@@ -1,11 +1,25 @@
+import json
 import re
 from pathlib import Path
 import shutil
 
 from jinja2 import Environment, FileSystemLoader, select_autoescape
+from markupsafe import Markup
 from rich.console import Console
 
 console = Console()
+
+
+def python_literal(value) -> Markup:
+    """Write a config value as a Python literal, with multi-line strings in triple quotes."""
+    if not isinstance(value, str):
+        return Markup(repr(value))
+    if "\n" not in value:
+        return Markup(json.dumps(value, ensure_ascii=False))
+    text = value.replace("\\", "\\\\").replace("\r", "\\r")
+    # Three quotes in a row, or one at the end, would close the string early
+    text = re.sub(r'"(?=""|\Z)', r'\\"', text)
+    return Markup(f'"""{text}"""')
 
 
 def render_template(env: Environment, template_string: str, context: dict) -> str:
@@ -95,6 +109,7 @@ def create_agent(output_directory: str, template_dir: Path, context: dict) -> No
         loader=FileSystemLoader(str(template_dir)),
         autoescape=select_autoescape(["html", "xml"]),
     )
+    env.filters["python_literal"] = python_literal
 
     ignore_pattern = create_ignore_pattern(False, False)
 
