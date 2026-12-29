@@ -1,6 +1,8 @@
-"""Check that config values reach the rendered py_crewai agent as plain data."""
+"""Check that config values reach the rendered agents as plain data."""
 
 import ast
+import json
+import re
 import sys
 from pathlib import Path
 
@@ -11,8 +13,15 @@ sys.path.insert(0, str(REPO_ROOT))
 
 from render_utils import create_agent  # noqa: E402
 
+# Each Python template, with the name it gives the prompt
+PYTHON_TEMPLATES = {
+    "py_crewai": "AGENT_BACKSTORY",
+    "py_google_adk": "SYSTEM_PROMPT",
+    "py_langchain": "SYSTEM_PROMPT",
+    "py_openai_agents_sdk": "SYSTEM_PROMPT",
+}
+
 AWKWARD_VALUES = {
-    "plain": "Gmail_Agent",
     "double-quote": 'say "hi"',
     "single-quote": "it's",
     "triple-quotes": 'a """ b \'\'\' c',
@@ -21,36 +30,69 @@ AWKWARD_VALUES = {
     "backslashes": r"C:\new\table \" \u0041 \N{DASH}",
     "ends-with-backslash": "a\nb\\",
     "newlines": "one\ntwo\r\nthree\rfour\n",
-    "unicode": "caf\u00e9 \U0001f600 \u2028 \x7f",
+    "unicode": "caf\u00e9 \U0001f600 \u2028 \x7f \U000e0001",
     "markup": "</script> <b>&amp;</b> {{ x }} {% y %} ${z} `w`",
     "closes-string": 'a"\nMARKER = 1\n"',
     "closes-triple-quoted-string": 'a\n"""\nMARKER = 1\n"""',
+    "statement": "0\nMARKER = 1",
 }
 
+awkward_values = pytest.mark.parametrize("value", AWKWARD_VALUES.values(), ids=AWKWARD_VALUES)
+# The lists are also given as a plain string, which used to be rendered without any quotes
+as_list_or_string = pytest.mark.parametrize("wrap", [lambda value: [value], lambda value: value],
+                                            ids=["list", "string"])
 
-def render_globals(tmp_path, **config) -> list[ast.stmt]:
-    create_agent(tmp_path, REPO_ROOT / "templates" / "py_crewai", config)
-    return ast.parse((tmp_path / "globals.py").read_text(encoding="utf-8")).body
+
+def render(template, directory, value, tools) -> Path:
+    create_agent(directory, REPO_ROOT / "templates" / template, {
+        "arcade_tool_list": tools,
+        "arcade_toolkit_list": tools,
+        "tools_with_human_confirmation": tools,
+        "agent_instruction": value,
+        "agent_description": value,
+        "agent_name": value,
+    })
+    return directory
 
 
-@pytest.mark.parametrize("value", AWKWARD_VALUES.values(), ids=AWKWARD_VALUES)
-@pytest.mark.parametrize("wrap", [lambda value: [value], lambda value: value], ids=["list", "string"])
-def test_config_values_are_rendered_as_data(value, wrap, tmp_path):
-    body = render_globals(
-        tmp_path,
-        arcade_tool_list=wrap(value),
-        arcade_toolkit_list=wrap(value),
-        tools_with_human_confirmation=wrap(value),
-        agent_instruction=value,
-        agent_name=value,
-    )
-    assert [ast.unparse(node.targets[0]) if isinstance(node, ast.Assign) else type(node).__name__
-            for node in body] == [
-        "ImportFrom", "Import", "Expr", "ARCADE_USER_ID", "TOOLS", "MCP_SERVERS", "TOOL_LIMIT", "MODEL",
-        "AGENT_GOAL", "AGENT_BACKSTORY", "AGENT_NAME", "ENFORCE_HUMAN_CONFIRMATION",
-    ]
-    values = {node.targets[0].id: node.value for node in body if isinstance(node, ast.Assign)}
-    assert ast.literal_eval(values["AGENT_NAME"]) == value
-    assert ast.literal_eval(values["AGENT_BACKSTORY"]) == f"\n{value}\n"
+def python_statements(directory) -> tuple[list[str], dict[str, ast.expr]]:
+    """The kind of each statement in globals.py, and the expression assigned to each name."""
+    body = ast.parse((directory / "globals.py").read_text(encoding="utf-8")).body
+    assigned = {node.targets[0].id: node.value for node in body if isinstance(node, ast.Assign)}
+    return [ast.unparse(node.targets[0]) if isinstance(node, ast.Assign) else type(node).__name__
+            for node in body], assigned
+
+
+@pytest.mark.parametrize("template", PYTHON_TEMPLATES)
+@as_list_or_string
+@awkward_values
+def test_python_config_values_are_data(template, value, wrap, tmp_path):
+    expected, _ = python_statements(render(template, tmp_path / "plain", "plain", ["plain"]))
+    statements, assigned = python_statements(render(template, tmp_path / "awkward", value, wrap(value)))
+    assert statements == expected
+    assert ast.literal_eval(assigned["AGENT_NAME"]) == value
+    assert ast.literal_eval(assigned[PYTHON_TEMPLATES[template]]) == f"\n{value}\n"
     for name in ("TOOLS", "MCP_SERVERS", "ENFORCE_HUMAN_CONFIRMATION"):
-        assert ast.literal_eval(values[name]) == wrap(value)
+        assert ast.literal_eval(assigned[name]) == wrap(value)
+
+
+def typescript_source(directory) -> tuple[str, dict[str, str]]:
+    """The source without its config values, and the source of each of those values."""
+    source = (directory / "main.ts").read_text(encoding="utf-8") + (directory / "tools.ts").read_text(encoding="utf-8")
+    pattern = re.compile(r"^const (toolkits|isolatedTools|systemPrompt|TOOLS_WITH_APPROVAL) *= *(.*?);?$", re.MULTILINE)
+    return pattern.sub(r"\1", source), dict(pattern.findall(source))
+
+
+@as_list_or_string
+@awkward_values
+def test_typescript_config_values_are_data(value, wrap, tmp_path):
+    expected, _ = typescript_source(render("ts_langchain", tmp_path / "plain", "plain", ["plain"]))
+    source, literals = typescript_source(render("ts_langchain", tmp_path / "awkward", value, wrap(value)))
+    assert source == expected
+    # JSON means the same in TypeScript
+    assert {name: json.loads(literal) for name, literal in literals.items()} == {
+        "toolkits": wrap(value),
+        "isolatedTools": wrap(value),
+        "systemPrompt": value,
+        "TOOLS_WITH_APPROVAL": wrap(value),
+    }

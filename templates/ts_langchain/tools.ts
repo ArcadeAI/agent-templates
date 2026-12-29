@@ -15,7 +15,7 @@ import {
 import readline from "node:readline/promises";
 
 // This determines which tools require human in the loop approval to run
-const TOOLS_WITH_APPROVAL = {{ tools_with_human_confirmation | safe }};
+const TOOLS_WITH_APPROVAL = {{ tools_with_human_confirmation | tojson }};
 // [/snippet:imports]
 
 // [snippet:confirm-helper]

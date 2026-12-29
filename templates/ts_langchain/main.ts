@@ -23,13 +23,13 @@ if (!arcadeUserID) {
 // This determines which MCP server is providing the tools, you can customize this to make a Slack agent, or Notion agent, etc.
 // all tools from each of these MCP servers will be retrieved from arcade
 {%- if arcade_toolkit_list %}
-const toolkits={{ arcade_toolkit_list | safe }};
+const toolkits={{ arcade_toolkit_list | tojson }};
 {% else %}
 const toolkits=[];
 {% endif -%}
 // This determines isolated tools that will be
 {%- if arcade_tool_list %}
-const isolatedTools={{ arcade_tool_list | safe }}
+const isolatedTools={{ arcade_tool_list | tojson }}
 {% else %}
 const isolatedTools=[];
 {% endif -%}
