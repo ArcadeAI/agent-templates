@@ -35,23 +35,27 @@ AWKWARD_VALUES = {
     "closes-string": 'a"\nMARKER = 1\n"',
     "closes-triple-quoted-string": 'a\n"""\nMARKER = 1\n"""',
     "statement": "0\nMARKER = 1",
+    "nul": "a\x001",
+    "lone-surrogates": "\ud800 \\\udfff",
 }
 
+TOOL_LISTS = ["arcade_tool_list", "arcade_toolkit_list", "tools_with_human_confirmation"]
+
 awkward_values = pytest.mark.parametrize("value", AWKWARD_VALUES.values(), ids=AWKWARD_VALUES)
-# The lists are also given as a plain string, which used to be rendered without any quotes
-as_list_or_string = pytest.mark.parametrize("wrap", [lambda value: [value], lambda value: value],
-                                            ids=["list", "string"])
+every_template = pytest.mark.parametrize("template", [*PYTHON_TEMPLATES, "ts_langchain"])
 
 
-def render(template, directory, value, tools) -> Path:
-    create_agent(directory, REPO_ROOT / "templates" / template, {
-        "arcade_tool_list": tools,
-        "arcade_toolkit_list": tools,
-        "tools_with_human_confirmation": tools,
+def config(value) -> dict:
+    return {
+        **{key: [value] for key in TOOL_LISTS},
         "agent_instruction": value,
         "agent_description": value,
         "agent_name": value,
-    })
+    }
+
+
+def render(template, directory, configuration) -> Path:
+    create_agent(directory, REPO_ROOT / "templates" / template, configuration)
     return directory
 
 
@@ -64,16 +68,15 @@ def python_statements(directory) -> tuple[list[str], dict[str, ast.expr]]:
 
 
 @pytest.mark.parametrize("template", PYTHON_TEMPLATES)
-@as_list_or_string
 @awkward_values
-def test_python_config_values_are_data(template, value, wrap, tmp_path):
-    expected, _ = python_statements(render(template, tmp_path / "plain", "plain", ["plain"]))
-    statements, assigned = python_statements(render(template, tmp_path / "awkward", value, wrap(value)))
+def test_python_config_values_are_data(template, value, tmp_path):
+    expected, _ = python_statements(render(template, tmp_path / "plain", config("plain")))
+    statements, assigned = python_statements(render(template, tmp_path / "awkward", config(value)))
     assert statements == expected
     assert ast.literal_eval(assigned["AGENT_NAME"]) == value
     assert ast.literal_eval(assigned[PYTHON_TEMPLATES[template]]) == f"\n{value}\n"
     for name in ("TOOLS", "MCP_SERVERS", "ENFORCE_HUMAN_CONFIRMATION"):
-        assert ast.literal_eval(assigned[name]) == wrap(value)
+        assert ast.literal_eval(assigned[name]) == [value]
 
 
 def typescript_source(directory) -> tuple[str, dict[str, str]]:
@@ -83,16 +86,42 @@ def typescript_source(directory) -> tuple[str, dict[str, str]]:
     return pattern.sub(r"\1", source), dict(pattern.findall(source))
 
 
-@as_list_or_string
 @awkward_values
-def test_typescript_config_values_are_data(value, wrap, tmp_path):
-    expected, _ = typescript_source(render("ts_langchain", tmp_path / "plain", "plain", ["plain"]))
-    source, literals = typescript_source(render("ts_langchain", tmp_path / "awkward", value, wrap(value)))
+def test_typescript_config_values_are_data(value, tmp_path):
+    expected, _ = typescript_source(render("ts_langchain", tmp_path / "plain", config("plain")))
+    source, literals = typescript_source(render("ts_langchain", tmp_path / "awkward", config(value)))
     assert source == expected
     # JSON means the same in TypeScript
     assert {name: json.loads(literal) for name, literal in literals.items()} == {
-        "toolkits": wrap(value),
-        "isolatedTools": wrap(value),
+        "toolkits": [value],
+        "isolatedTools": [value],
         "systemPrompt": value,
-        "TOOLS_WITH_APPROVAL": wrap(value),
+        "TOOLS_WITH_APPROVAL": [value],
     }
+
+
+@pytest.mark.parametrize("template, key", [
+    *((template, "agent_name") for template in PYTHON_TEMPLATES),
+    *((template, key) for template in [*PYTHON_TEMPLATES, "ts_langchain"]
+      for key in ("agent_instruction", "tools_with_human_confirmation")),
+])
+def test_missing_key_is_named(template, key, tmp_path):
+    configuration = config("plain")
+    del configuration[key]
+    with pytest.raises(ValueError, match=f"missing {key}$"):
+        render(template, tmp_path / "agent", configuration)
+
+
+@every_template
+def test_only_one_kind_of_tool_list_is_needed(template, tmp_path):
+    for key in ("arcade_tool_list", "arcade_toolkit_list"):
+        configuration = config("plain")
+        del configuration[key]
+        render(template, tmp_path / key, configuration)
+
+
+@every_template
+@pytest.mark.parametrize("key", TOOL_LISTS)
+def test_tool_list_must_be_a_list(template, key, tmp_path):
+    with pytest.raises(ValueError, match=f"{key} must be a list"):
+        render(template, tmp_path / "agent", {**config("plain"), key: "Gmail"})

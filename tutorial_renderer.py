@@ -83,7 +83,11 @@ def _code_dir_has_markers(code_dir: Path) -> bool:
 def _render_code_to_temp(template_dir: Path, context: dict) -> Path:
     """Render code templates to a temporary directory (with markers intact)."""
     tmp_dir = Path(tempfile.mkdtemp(prefix="tutorial_code_"))
-    create_agent(str(tmp_dir), template_dir, context)
+    try:
+        create_agent(str(tmp_dir), template_dir, context)
+    except Exception:
+        shutil.rmtree(tmp_dir)
+        raise
     return tmp_dir
 
 
