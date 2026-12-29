@@ -139,6 +139,12 @@ def render_tutorial(
             autoescape=select_autoescape(["html", "xml"]),
         )
 
+        # Inside {% raw %}, a snippet tag would print its placeholder instead of
+        # the code. This checks the template source, which has no config values.
+        for _, token, text in env.lex(resolved):
+            if token == "data" and "{{ _snippets[" in text:
+                raise ValueError(f"Snippet tag inside a raw block in {tutorial_path}")
+
         # Add computed context variables for tutorials
         tutorial_context = {
             **context,
