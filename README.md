@@ -37,12 +37,14 @@ This reads `gmail-slack.json`, applies values to the `ts_langchain` template, an
 {
   "arcade_tool_list": ["Gmail_ListEmails", "Gmail_SendEmail"],
   "arcade_toolkit_list": ["Slack", "gmail"],
+  "tools_with_human_confirmation": ["Gmail_SendEmail"],
+  "agent_name": "Gmail Agent",
   "agent_instruction": "Your system prompt here",
   "agent_description": "Short description"
 }
 ```
 
-Config keys become Jinja2 variables in templates.
+Config keys become Jinja2 variables in templates. `arcade_tool_list` and `arcade_toolkit_list` are optional, and `ts_langchain` does not need `agent_name`. Rendering stops with an error if any other key that the template uses is missing, or if one of the three tool lists is not a list.
 
 ## Tests
 
