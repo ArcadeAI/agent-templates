@@ -43,14 +43,21 @@ def _detect_language(filename: str) -> str:
     return LANG_MAP.get(suffix, "")
 
 
-def _resolve_snippets(template_content: str, code_dir: Path) -> str:
+def _resolve_snippets(template_content: str, code_dir: Path) -> tuple[str, list[str]]:
     """Pre-process tutorial template to resolve {% snippet %} tags.
 
-    Replaces each {% snippet "file" name="x" %} with a fenced code block
-    containing the extracted snippet.
+    Replaces each {% snippet "file" name="x" %} with a reference to an entry of
+    the `_snippets` variable, and returns the new template with the list of
+    fenced code blocks to pass as that variable. The code already contains
+    config values, so it must never become part of the template source.
     """
+    snippets: list[str] = []
 
     def replacer(match: re.Match) -> str:
+        snippets.append(fenced_block(match))
+        return f"{{{{ _snippets[{len(snippets) - 1}] | safe }}}}"
+
+    def fenced_block(match: re.Match) -> str:
         filename = match.group("file")
         name = match.group("name")
         lines = match.group("lines")
@@ -67,7 +74,7 @@ def _resolve_snippets(template_content: str, code_dir: Path) -> str:
         lang = _detect_language(filename)
         return f"````{lang}\n{snippet}````"
 
-    return SNIPPET_TAG_RE.sub(replacer, template_content)
+    return SNIPPET_TAG_RE.sub(replacer, template_content), snippets
 
 
 def _code_dir_has_markers(code_dir: Path) -> bool:
@@ -124,7 +131,7 @@ def render_tutorial(
         raw_template = tutorial_path.read_text(encoding="utf-8")
 
         # Pass 1: Resolve snippet tags using rendered code
-        resolved = _resolve_snippets(raw_template, snippet_dir)
+        resolved, snippets = _resolve_snippets(raw_template, snippet_dir)
 
         # Pass 2: Render Jinja2 variables in the tutorial
         env = Environment(
@@ -136,6 +143,7 @@ def render_tutorial(
         tutorial_context = {
             **context,
             "generated_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+            "_snippets": snippets,
         }
 
         tutorial_context["agent_slug"] = code_dir.name
